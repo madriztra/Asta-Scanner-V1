@@ -1,8 +1,7 @@
 requests
 beautifulsoup4
 pyfiglet
-nmap
-whois
-dnsresolver
+python-nmap
+python-whois
+dnspython
 termcolor
-
