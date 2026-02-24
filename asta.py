@@ -1,165 +1,190 @@
-import warnings
-import urllib3
-import requests
-import whois
-import nmap
-import dns.resolver
-import os
-import subprocess
 import importlib.util
-from termcolor import cprint
-from bs4 import BeautifulSoup
-from urllib.parse import urljoin
+import os
+import shutil
+import subprocess
+
+import dns.resolver
+import nmap
 import pyfiglet
+import requests
+import urllib3
+import whois
+from termcolor import cprint
+from urllib.parse import urljoin
 
 # Disable SSL warnings
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# Banner
+REQUEST_TIMEOUT = 10
+IMPORTANT_PORTS = '21,22,23,25,53,80,110,143,443,3306,8080'
+ADMIN_PATHS = [
+    'admin', 'administrator', 'wp-admin', 'admin/login', 'login', 'cpanel',
+    'adminpanel', 'login.php', 'admin.php', 'panel.php', 'dashboard.php',
+    'adminpanel.php', 'cpanel.php', 'admin/', 'administrator/', 'adminpanel/',
+    'controlpanel', 'panel', 'adminlogin', 'dashboard', 'manage', 'admin_control'
+]
+
+
 def banner():
     ascii_banner = pyfiglet.figlet_format("AstaScannerV1")
     cprint(ascii_banner, 'cyan')
     cprint("Created by Madriztra", 'cyan')
 
-# Information Gathering (WHOIS)
-def whois_info(domain, proxies=None):
-    cprint(f"\n[INFO] WHOIS Information for {domain}:", 'yellow')
-    w = whois.whois(domain)
-    cprint(w, 'green')
 
-# DNS Lookup
+def normalize_base_url(target: str, protocol: str) -> str:
+    protocol = protocol.strip().lower()
+    if protocol not in {"http", "https"}:
+        raise ValueError("Protokol harus 'http' atau 'https'.")
+    return f"{protocol}://{target.strip().rstrip('/')}/"
+
+
+def whois_info(domain):
+    cprint(f"\n[INFO] WHOIS Information for {domain}:", 'yellow')
+    try:
+        result = whois.whois(domain)
+        cprint(result, 'green')
+    except Exception as exc:
+        cprint(f"[!] WHOIS error: {exc}", 'red')
+
+
 def dns_lookup(domain):
     cprint(f"\n[INFO] DNS Lookup for {domain}:", 'yellow')
     try:
         answers = dns.resolver.resolve(domain, 'A')
         for rdata in answers:
             cprint(f"IP: {rdata}", 'green')
-    except Exception as e:
-        cprint(f"[!] DNS Error: {e}", 'red')
+    except Exception as exc:
+        cprint(f"[!] DNS Error: {exc}", 'red')
 
-# Detect CMS/Framework
+
 def detect_framework(url):
     cprint(f"\n[INFO] Detecting CMS/Framework for {url}:", 'yellow')
+    signatures = {
+        'wordpress': 'wp-content',
+        'joomla': 'Joomla!',
+        'drupal': 'Drupal',
+        'laravel': 'Laravel',
+        'nextjs': 'Next.js',
+        'codeigniter': 'CodeIgniter',
+    }
+
     try:
-        session = requests.Session()
-        res = session.get(url, verify=False)  # Set verify=True for better security
-        text = res.text
-        cms_name = None
-        if 'wp-content' in text:
-            cms_name = 'wordpress'
-            cprint("[+] Detected: WordPress", 'green')
-        elif 'Joomla!' in text:
-            cms_name = 'joomla'
-            cprint("[+] Detected: Joomla", 'green')
-        elif 'Drupal' in text:
-            cms_name = 'drupal'
-            cprint("[+] Detected: Drupal", 'green')
-        elif 'Laravel' in text:
-            cms_name = 'laravel'
-            cprint("[+] Detected: Laravel", 'green')
-        elif 'Next.js' in text:
-            cms_name = 'nextjs'
-            cprint("[+] Detected: Next.js", 'green')
-        elif 'CodeIgniter' in text:
-            cms_name = 'codeigniter'
-            cprint("[+] Detected: CodeIgniter", 'green')
-        else:
-            cprint("[!] CMS/Framework tidak terdeteksi.", 'yellow')
+        response = requests.get(url, verify=False, timeout=REQUEST_TIMEOUT)
+        text = response.text
+        for cms_name, marker in signatures.items():
+            if marker in text:
+                cprint(f"[+] Detected: {cms_name.title()}", 'green')
+                return cms_name
+        cprint("[!] CMS/Framework tidak terdeteksi.", 'yellow')
+    except requests.RequestException as exc:
+        cprint(f"[!] CMS detection error: {exc}", 'red')
 
-        # Auto exploit langsung
-        auto_exploit(url, cms_name)
+    return None
 
-    except requests.exceptions.SSLError as e:
-        cprint(f"[!] SSL Error: {e}", 'red')
-    except Exception as e:
-        cprint(f"[!] CMS detection error: {e}", 'red')
 
-# Admin Panel Finder
 def find_admin_panels(base_url):
     cprint(f"\n[INFO] Mencari admin panel di {base_url}", 'yellow')
-    
-    # List of possible admin panel paths (including .php and no extensions)
-    paths = [
-        'admin', 'administrator', 'wp-admin', 'admin/login', 'login', 'cpanel', 
-        'adminpanel', 'login.php', 'admin.php', 'panel.php', 'dashboard.php', 'adminpanel.php',
-        'cpanel.php', 'login', 'admin/', 'administrator/', 'admin.php', 'adminpanel/', 'controlpanel', 
-        'panel', 'adminlogin', 'dashboard', 'manage', 'admin_control'
-    ]
-    
-    for path in paths:
+
+    for path in ADMIN_PATHS:
         url = urljoin(base_url, path)
         try:
-            # Disable SSL certificate verification by setting verify=False
-            res = requests.get(url, verify=False)
-            
-            # Check for 200 OK status code
-            if res.status_code == 200:
+            response = requests.get(url, verify=False, timeout=REQUEST_TIMEOUT)
+            if response.status_code == 200:
                 cprint(f"[+] Admin Panel ditemukan: {url}", 'green')
-            elif res.status_code == 403:  # Forbidden, sometimes it's valid but restricted
+            elif response.status_code == 403:
                 cprint(f"[!] Admin Panel ditemukan, tapi akses ditolak: {url}", 'yellow')
-        except requests.RequestException as e:
-            cprint(f"[!] Error scanning {url}: {str(e)}", 'red')
+        except requests.RequestException as exc:
+            cprint(f"[!] Error scanning {url}: {exc}", 'red')
 
 
-# Nmap - only important ports
 def nmap_scan(domain):
     cprint(f"\n[INFO] Nmap scan untuk {domain}", 'yellow')
-    important_ports = '21,22,23,25,53,80,110,143,443,3306,8080'
-    try:
-        nm = nmap.PortScanner()
-        nm.scan(domain, important_ports)
-        for host in nm.all_hosts():
-            cprint(f"[+] Host: {host} ({nm[host].hostname()})", 'green')
-            for proto in nm[host].all_protocols():
-                for port in nm[host][proto].keys():
-                    state = nm[host][proto][port]['state']
-                    cprint(f" - Port {port}/{proto}: {state}", 'cyan')
-    except Exception as e:
-        cprint(f"[!] Nmap error: {e}", 'red')
 
-# Nuclei scan
+    if shutil.which("nmap") is None:
+        cprint("[!] nmap tidak ditemukan di sistem. Lewati scan nmap.", 'red')
+        return
+
+    try:
+        scanner = nmap.PortScanner()
+        scanner.scan(domain, IMPORTANT_PORTS)
+
+        for host in scanner.all_hosts():
+            cprint(f"[+] Host: {host} ({scanner[host].hostname()})", 'green')
+            for proto in scanner[host].all_protocols():
+                for port in scanner[host][proto].keys():
+                    state = scanner[host][proto][port]['state']
+                    cprint(f" - Port {port}/{proto}: {state}", 'cyan')
+    except Exception as exc:
+        cprint(f"[!] Nmap error: {exc}", 'red')
+
+
 def run_nuclei_scan(url):
     cprint(f"\n[INFO] Menjalankan nuclei scan untuk {url}", 'yellow')
+
+    if shutil.which("nuclei") is None:
+        cprint("[!] nuclei tidak ditemukan di sistem. Lewati scan nuclei.", 'red')
+        return
+
     try:
         subprocess.run(["nuclei", "-u", url], check=True)
-    except Exception as e:
-        cprint(f"[!] Nuclei error: {e}", 'red')
+    except subprocess.CalledProcessError as exc:
+        cprint(f"[!] Nuclei scan gagal: {exc}", 'red')
+    except Exception as exc:
+        cprint(f"[!] Nuclei error: {exc}", 'red')
 
-# Auto exploit stub (can integrate exploit-db or custom scripts)
+
 def auto_exploit(url, cms_name=None):
     cprint(f"\n[INFO] Menjalankan auto exploit untuk {url}", 'yellow')
     if not cms_name:
         cprint("[!] CMS tidak diketahui, lewati exploit otomatis", 'red')
         return
+
+    exploit_path = f"exploit/{cms_name.lower()}.py"
+    if not os.path.isfile(exploit_path):
+        cprint(f"[!] Belum ada exploit untuk CMS {cms_name}", 'magenta')
+        return
+
     try:
-        exploit_path = f"exploit/{cms_name.lower()}.py"
-        if not os.path.isfile(exploit_path):
-            cprint(f"[!] Belum ada exploit untuk CMS {cms_name}", 'magenta')
+        spec = importlib.util.spec_from_file_location("exploit_module", exploit_path)
+        if not spec or not spec.loader:
+            cprint(f"[!] Gagal memuat exploit module: {exploit_path}", 'red')
             return
 
-        spec = importlib.util.spec_from_file_location("exploit_module", exploit_path)
         exploit_module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(exploit_module)
 
+        if not hasattr(exploit_module, "run"):
+            cprint(f"[!] Exploit {cms_name} tidak punya fungsi run(url)", 'red')
+            return
+
         exploit_module.run(url)
+    except Exception as exc:
+        cprint(f"[!] Auto exploit error: {exc}", 'red')
 
-    except Exception as e:
-        cprint(f"[!] Auto exploit error: {e}", 'red')
 
-# Main
 def main():
     banner()
     target = input("[?] Domain/IP target: ").strip()
-    base_url = input("[?] Pilih protokol (http/https): ").strip() + "://" + target + "/"
+    protocol = input("[?] Pilih protokol (http/https): ").strip()
+
+    if not target:
+        cprint("[!] Target tidak boleh kosong.", 'red')
+        return
+
+    try:
+        base_url = normalize_base_url(target, protocol)
+    except ValueError as exc:
+        cprint(f"[!] Input error: {exc}", 'red')
+        return
 
     whois_info(target)
     dns_lookup(target)
-    detect_framework(base_url)
+    cms_name = detect_framework(base_url)
     find_admin_panels(base_url)
     nmap_scan(target)
     run_nuclei_scan(base_url)
-    auto_exploit(base_url)
+    auto_exploit(base_url, cms_name)
+
 
 if __name__ == "__main__":
     main()
-
