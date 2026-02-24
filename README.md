@@ -5,7 +5,7 @@
 1. **Clone or download the project**:
 
     ```bash
-    git clone https://github.com/username/asta-scanner.git
+    git clone https://github.com/madriztra/asta-scanner.git
     cd asta-scanner
     ```
 
