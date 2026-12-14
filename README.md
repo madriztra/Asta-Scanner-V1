@@ -1,80 +1,99 @@
 # AstaScannerV1 🚀
 
+A Python-based web reconnaissance & vulnerability-assessment tool. It gathers
+information about a target and runs **non-destructive** vulnerability checks.
+
+> ⚠️ **For authorized security testing and educational use only.** Only scan
+> hosts you own or have explicit written permission to test. You are responsible
+> for your use of this tool.
+
 ## Installation ⚙️
 
-1. **Clone or download the project**:
+1. **Clone the project**:
 
     ```bash
-    git clone https://github.com/username/asta-scanner.git
-    cd asta-scanner
+    git clone https://github.com/madriztra/Asta-Scanner-V1.git
+    cd Asta-Scanner-V1
     ```
 
 2. **(Optional) Create and activate a virtual environment**:
 
     - **Linux/macOS**:
 
-    ```bash
-    python3 -m venv venv
-    source venv/bin/activate
-    ```
+      ```bash
+      python3 -m venv venv
+      source venv/bin/activate
+      ```
 
     - **Windows**:
 
-    ```bash
-    python -m venv venv
-    venv\Scripts\activate
-    ```
+      ```bash
+      python -m venv venv
+      venv\Scripts\activate
+      ```
 
-3. **Install the required dependencies**:
+3. **Install dependencies**:
 
     ```bash
     pip install -r requirements.txt
     ```
 
+   `nmap` (the binary) and `nuclei` are optional — the scanner skips those
+   modules gracefully if they are not installed.
+
 ## Usage 💻
 
-1. Run the `asta.py` script:
+**Interactive mode:**
 
-    ```bash
-    python asta.py
-    ```
+```bash
+python asta.py
+```
 
-2. Enter the **domain** or **IP** of the target you want to scan and select the appropriate protocol (`http` or `https`).
+**Non-interactive / automation mode:**
+
+```bash
+python asta.py -t example.com -p https -y -o report.json
+```
+
+| Flag | Description |
+|------|-------------|
+| `-t, --target`   | Domain or IP target |
+| `-p, --protocol` | `http` or `https` |
+| `-o, --output`   | Save a JSON report to a file |
+| `-y, --yes`      | Skip the authorization confirmation prompt |
+| `--no-nmap`      | Skip the nmap port scan |
+| `--no-nuclei`    | Skip the nuclei scan |
+| `--no-exploit`   | Skip the CMS vuln-check modules |
+| `--version`      | Print the version |
 
 ## Features 🎯
 
-### 1. WHOIS Information
+1. **WHOIS Information** — domain ownership & registration data.
+2. **DNS Lookup** — resolves `A`, `AAAA`, `MX`, `NS`, `TXT`, and `CNAME` records.
+3. **CMS/Framework Detection** — WordPress, Joomla, Drupal, Laravel, Next.js,
+   CodeIgniter (matched against body **and** response headers).
+4. **Technology Fingerprint** — extracts tech-leaking response headers
+   (`Server`, `X-Powered-By`, …).
+5. **Security Headers Audit** — flags missing HSTS, CSP, X-Frame-Options, etc.
+6. **robots.txt / sitemap.xml** — discovers disallowed paths and sitemaps.
+7. **Admin Panel Finder** — concurrent probing of common admin URLs.
+8. **Nmap Scan** — open-port discovery for common services.
+9. **Nuclei Scan** — template-based vulnerability scanning.
+10. **CMS Vuln-Checks** — per-CMS **non-destructive** probes (version
+    disclosure, exposed `.env`, user enumeration, verbose errors, …).
+11. **JSON Report** — full machine-readable output via `-o`.
 
-Collects information about the ownership of the domain and other related data, such as email addresses or administrative contacts.
+### Writing your own CMS vuln-check module
 
-### 2. DNS Lookup
-
-Allows you to check the IP addresses associated with the target domain. This is important for network mapping or further analysis of server configuration.
-
-### 3. CMS/Framework Detection
-
-AstaScannerV1 can detect if the website is using a specific CMS or framework (such as WordPress, Joomla, or Drupal). This helps identify the technology used and potential vulnerabilities.
-
-### 4. Admin Panel Finder
-
-This feature searches for commonly used admin panel URLs, such as `/admin` or `/wp-admin`, to expose potential entry points to the system.
-
-### 5. Nmap Scan
-
-Performs port scanning to find open ports, such as those for SSH, HTTP, HTTPS, and FTP. This can help identify services running on the target server.
-
-### 6. Nuclei Scan
-
-Vulnerability scanning using **Nuclei** to detect potential vulnerabilities based on available exploit templates.
-
-### 7. Auto Exploit
-
-When a CMS is detected, AstaScannerV1 can attempt to automatically execute exploits against the CMS, if exploit scripts are available within the tool.
+Drop a file at `exploit/<cms>.py` that exposes a `run(url, session=None)`
+function returning a result dict. The scanner auto-loads it when that CMS is
+detected (legacy `run_exploit(url)` is still supported for backward
+compatibility).
 
 ## Contributing 🤝
 
-If you're interested in contributing to the development of **AstaScannerV1**, you can submit **pull requests** or report bugs by opening **issues**.
+Pull requests and issues are welcome.
 
 ## License 📄
 
-This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for more details.
+Licensed under the **MIT License** — see [LICENSE](LICENSE).
