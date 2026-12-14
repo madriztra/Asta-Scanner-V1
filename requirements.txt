@@ -5,3 +5,4 @@ python-nmap
 python-whois
 dnspython
 termcolor
+urllib3
